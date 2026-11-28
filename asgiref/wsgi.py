@@ -118,14 +118,14 @@ class WsgiToAsgiInstance:
         """
         WSGI start_response callable.
         """
-        # Don't allow re-calling once response has begun
-        if self.response_started:
-            raise exc_info[1].with_traceback(exc_info[2])
         # Don't allow re-calling without exc_info
         if hasattr(self, "response_start") and exc_info is None:
             raise ValueError(
                 "You cannot call start_response a second time without exc_info"
             )
+        # Don't allow re-calling once response has begun
+        if self.response_started:
+            raise exc_info[1].with_traceback(exc_info[2])
         # Extract status code
         status_code, _ = status.split(" ", 1)
         status_code = int(status_code)

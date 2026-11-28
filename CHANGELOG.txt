@@ -1,3 +1,11 @@
+UNRELEASED
+----------
+
+* ``WsgiToAsgi`` now rejects a second ``start_response()`` call that omits
+  ``exc_info`` with the documented ``ValueError``, even when the response
+  body has already started. Previously that path raised
+  ``TypeError: 'NoneType' object is not subscriptable``. (#624)
+
 3.13.0 (2026-10-23)
 -------------------
 

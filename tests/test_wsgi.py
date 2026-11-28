@@ -278,6 +278,42 @@ async def test_wsgi_multiple_start_response():
 
 
 @pytest.mark.asyncio
+async def test_wsgi_multiple_start_response_without_exc_info():
+    """
+    Makes sure WsgiToAsgi rejects a second start_response() that omits exc_info,
+    whether it comes before or after the response has begun.
+    """
+
+    def before_body(environ, start_response):
+        start_response("200 OK", [])
+        start_response("500 Server Error", [])
+        return [b"never sent"]
+
+    def after_body(environ, start_response):
+        start_response("200 OK", [])
+        yield b"first chunk"
+        start_response("500 Server Error", [])
+        yield b"never sent"
+
+    for wsgi_application in (before_body, after_body):
+        application = WsgiToAsgi(wsgi_application)
+        instance = ApplicationCommunicator(
+            application,
+            {
+                "type": "http",
+                "http_version": "1.0",
+                "method": "GET",
+                "path": "/",
+                "query_string": b"",
+                "headers": [],
+            },
+        )
+        await instance.send_input({"type": "http.request"})
+        with pytest.raises(ValueError, match="second time without exc_info"):
+            await instance.wait(1)
+
+
+@pytest.mark.asyncio
 async def test_wsgi_multi_body():
     """
     Verify that multiple http.request events with body parts are all delivered
