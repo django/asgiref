@@ -73,10 +73,20 @@ class StatelessServer:
             await self.handle()
             raise Done
 
+        tasks = [
+            asyncio.create_task(self.application_checker()),
+            asyncio.create_task(handle()),
+        ]
         try:
-            await asyncio.gather(self.application_checker(), handle())
+            await asyncio.gather(*tasks)
         except Done:
             pass
+        finally:
+            # gather() leaves its other task running when one raises, including
+            # the Done signal. arun() may share an event loop with other servers.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def handle(self):
         raise NotImplementedError("You must implement handle()")

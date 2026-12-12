@@ -94,6 +94,35 @@ async def check_client_msg(client, expected_address, expected_msg):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("fail", [False, True])
+async def test_arun_stops_checker_when_handler_exits(fail):
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    class ShortLivedServer(StatelessServer):
+        async def application_checker(self):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        async def handle(self):
+            await started.wait()
+            if fail:
+                raise OSError("connection lost")
+
+    server = ShortLivedServer(None)
+    if fail:
+        with pytest.raises(OSError, match="connection lost"):
+            await server.arun()
+    else:
+        await server.arun()
+
+    assert stopped.is_set()
+
+
+@pytest.mark.asyncio
 async def test_stateless_server(server):
     """StatelessServer can be instantiated with an ASGI 3 application."""
     """Create a UDP Server can register instance based on name from message of client.
