@@ -123,6 +123,54 @@ async def test_arun_stops_checker_when_handler_exits(fail):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("exit_mode", ["cancel", "return", "error"])
+async def test_arun_cancellation_waits_for_async_cleanup(exit_mode):
+    started = asyncio.Event()
+    cleaning = asyncio.Event()
+    release = asyncio.Event()
+    cleaned = asyncio.Event()
+    failure = OSError("connection lost")
+
+    class ServerWithCleanup(StatelessServer):
+        async def application_checker(self):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaning.set()
+                await release.wait()
+                cleaned.set()
+
+        async def handle(self):
+            await started.wait()
+            if exit_mode == "cancel":
+                await asyncio.Event().wait()
+            if exit_mode == "error":
+                raise failure
+
+    task = asyncio.create_task(ServerWithCleanup(None).arun())
+    await started.wait()
+    if exit_mode == "cancel":
+        task.cancel("server stopping")
+    await asyncio.wait_for(cleaning.wait(), 1)
+    if exit_mode == "cancel":
+        # Let the handler's cancellation reach arun() before unblocking cleanup.
+        await asyncio.sleep(0)
+    else:
+        task.cancel("server stopping")
+    release.set()
+
+    if exit_mode == "error":
+        with pytest.raises(OSError) as raised:
+            await task
+        assert raised.value is failure
+    else:
+        with pytest.raises(asyncio.CancelledError, match="server stopping"):
+            await task
+    assert cleaned.is_set()
+
+
+@pytest.mark.asyncio
 async def test_stateless_server(server):
     """StatelessServer can be instantiated with an ASGI 3 application."""
     """Create a UDP Server can register instance based on name from message of client.
