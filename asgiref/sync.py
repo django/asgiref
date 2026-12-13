@@ -453,13 +453,17 @@ class AsyncToSync(Generic[_P, _R]):
             else:
                 result = await awaitable
         except BaseException as e:
+            # Set context[0] before completing call_result. The calling thread
+            # is blocked waiting on call_result, and when woken reads
+            # context[0] to pick up context changes made by the awaitable.
+            context[0] = contextvars.copy_context()
             call_result.set_exception(e)
         else:
+            context[0] = contextvars.copy_context()
             call_result.set_result(result)
         finally:
             if current_task is not None and task_context is not None:
                 task_context.remove(current_task)
-            context[0] = contextvars.copy_context()
 
 
 class SyncToAsync(Generic[_P, _R]):

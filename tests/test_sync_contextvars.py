@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import contextvars
 import sys
 import threading
@@ -7,6 +8,7 @@ from collections.abc import Mapping
 
 import pytest
 
+from asgiref import sync
 from asgiref.sync import ThreadSensitiveContext, async_to_sync, sync_to_async
 
 foo: "contextvars.ContextVar[str]" = contextvars.ContextVar("foo")
@@ -203,3 +205,42 @@ async def test_restore_context_does_not_compare_values_by_equality():
 
     cache.set(ConcurrentlyMutatedMapping({"a": 1}))
     await sync_to_async(sync_function)()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raises", [False, True])
+async def test_async_to_sync_context_published_before_result(monkeypatch, raises):
+    """
+    Context changes made by the coroutine are visible to the sync caller, even
+    if it wakes as soon as the result is set. Regression test for #620.
+    """
+
+    class SlowFuture(concurrent.futures.Future):
+        # Hold the event loop thread just after it wakes the waiting sync
+        # thread, so that thread always gets to run first.
+        def set_result(self, result):
+            super().set_result(result)
+            time.sleep(0.05)
+
+        def set_exception(self, exception):
+            super().set_exception(exception)
+            time.sleep(0.05)
+
+    monkeypatch.setattr(sync, "Future", SlowFuture)
+
+    async def async_function():
+        foo.set("changed")
+        if raises:
+            raise ValueError("expected")
+
+    def sync_function():
+        # In a sync_to_async thread, so async_to_sync runs the coroutine back
+        # on the outer event loop while this thread waits for the result.
+        try:
+            async_to_sync(async_function)()
+        except ValueError:
+            assert raises
+        return foo.get()
+
+    foo.set("initial")
+    assert await sync_to_async(sync_function)() == "changed"
