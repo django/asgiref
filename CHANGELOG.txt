@@ -17,7 +17,7 @@ UNRELEASED
   calls. (#621)
 
 * ``ThreadSensitiveContext`` no longer starts an extra thread on exit to shut
-    down its executor. (#612)
+  down its executor. (#612)
 
 3.13.0 (2026-10-23)
 -------------------
