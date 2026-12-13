@@ -8,6 +8,9 @@ UNRELEASED
   inside ``async_to_sync``. Each call from a long-lived thread left an extra
   context variable, and its value, in the caller's context. (#610)
 
+* Fixed a race in ``async_to_sync`` where context variable changes made by the
+  coroutine could be lost when called from a ``sync_to_async`` thread. (#620)
+
 3.13.0 (2026-10-23)
 -------------------
 
