@@ -1,6 +1,5 @@
 import asyncio
 from collections.abc import Callable, Generator
-from importlib.util import find_spec
 from typing import Any, Protocol
 
 import pytest
@@ -12,8 +11,26 @@ class BenchmarkFixture(Protocol):
     def __call__(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None: ...
 
 
-if not (find_spec("pytest_benchmark") or find_spec("pytest_codspeed")):
-    pytest.skip("pytest-benchmark or pytest-codspeed required", allow_module_level=True)
+# Plugin modules that provide the ``benchmark`` fixture.
+BENCHMARK_PLUGINS = {"pytest_benchmark.plugin", "pytest_codspeed.plugin"}
+
+
+@pytest.fixture(autouse=True)
+def _require_benchmark_plugin(request: pytest.FixtureRequest) -> None:
+    """
+    Skip unless a plugin providing the ``benchmark`` fixture is loaded.
+
+    Checking that the package is importable is not enough: it may be installed
+    but not active, e.g. with ``PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`` or
+    ``-p no:benchmark``. Autouse fixtures run before the test's own fixtures
+    are resolved, so this skips before the missing ``benchmark`` lookup errors.
+    """
+    loaded = {
+        getattr(plugin, "__name__", None)
+        for plugin in request.config.pluginmanager.get_plugins()
+    }
+    if not loaded & BENCHMARK_PLUGINS:
+        pytest.skip("pytest-benchmark or pytest-codspeed plugin required")
 
 
 # -- Sync, thread_critical=False (lock + CVar path) --
