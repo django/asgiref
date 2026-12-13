@@ -133,4 +133,6 @@ class ApplicationCommunicator:
             if not self.output_queue.empty():
                 return False
             await asyncio.sleep(interval)
+            if self.future.done():
+                self.future.result()
         return self.output_queue.empty()
