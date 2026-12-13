@@ -14,10 +14,12 @@ import pytest
 
 from asgiref.sync import (
     AsyncSingleThreadContext,
+    AsyncToSync,
     SyncToAsync,
     ThreadSensitiveContext,
     async_to_sync,
     iscoroutinefunction,
+    markcoroutinefunction,
     sync_to_async,
 )
 
@@ -775,6 +777,86 @@ def test_thread_sensitive_context_exit_does_not_block_event_loop():
         process.join(5)
         pytest.fail("event loop deadlocked exiting ThreadSensitiveContext")
     assert process.exitcode == 0
+
+
+@pytest.mark.asyncio
+async def test_cancelled_sync_to_async_does_not_restore_running_thread_context():
+    """
+    A cancelled sync_to_async call does not copy context back from a thread
+    that is still running. Regression test for #621.
+
+    The test models a typical Django flow, when a client disconnects part way
+    through a request:
+
+    * The request task runs sync middleware in a thread, via sync_to_async.
+    * The middleware calls the async view, via async_to_sync. Doing so sets a
+      CurrentThreadExecutor in the thread's context, for the duration of that
+      call, so that sync_to_async calls made by the view come back to the
+      thread.
+    * The client disconnects, and the request task is cancelled. If the view
+      has not started yet there is no task to pass the cancellation on to, so
+      sync_to_async stops waiting and raises. The thread cannot be stopped,
+      and carries on running the middleware.
+    * The request task handles the cancellation, and makes a further
+      sync_to_async call to clean up.
+
+    The cancelled sync_to_async call must not copy the thread's context back to
+    the request task, as it does when a call completes. (If it does, the task
+    picks up the thread's CurrentThreadExecutor, which is only valid in the
+    thread, and sends the clean up call there: into the executing middleware,
+    or if the middleware has finished, failing with "CurrentThreadExecutor
+    already quit or is broken".)
+    """
+    view_called = threading.Event()
+    thread_state = threading.local()
+
+    async def view():
+        await asyncio.sleep(0.01)
+
+    def call_view():
+        # async_to_sync calls this in the thread, after setting its
+        # CurrentThreadExecutor, to get the coroutine to run. Signal that the
+        # thread has got that far.
+        view_called.set()
+        return view()
+
+    markcoroutinefunction(call_view)
+
+    def sync_middleware():
+        thread_state.in_middleware = True
+        try:
+            async_to_sync(call_view)()
+        finally:
+            thread_state.in_middleware = False
+
+    def clean_up():
+        # Report whether this was run from inside sync_middleware.
+        return getattr(thread_state, "in_middleware", False)
+
+    async def handle_request():
+        try:
+            await sync_to_async(sync_middleware)()
+        except asyncio.CancelledError:
+            pass
+        # The executor the cancelled call left behind in this task, if any.
+        executor = getattr(AsyncToSync.executors, "current", None)
+        return executor, await sync_to_async(clean_up)()
+
+    async with ThreadSensitiveContext():
+        request_task = asyncio.create_task(handle_request())
+        # Let the thread start, then block the event loop until the thread is
+        # inside async_to_sync. The cancellation is then scheduled before the
+        # view task can run.
+        await asyncio.sleep(0)
+        assert view_called.wait(5)
+        request_task.cancel()
+        executor, cleaned_up_inside_middleware = await request_task
+
+    # The request task did not pick up the thread's executor...
+    assert executor is None
+    # ...so the clean up call waited its turn, rather than being run by the
+    # thread while it was still in the middleware.
+    assert not cleaned_up_inside_middleware
 
 
 def starve_default_executor_exiting_thread_sensitive_context():

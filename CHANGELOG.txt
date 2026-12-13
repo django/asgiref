@@ -11,6 +11,11 @@ UNRELEASED
 * Fixed a race in ``async_to_sync`` where context variable changes made by the
   coroutine could be lost when called from a ``sync_to_async`` thread. (#620)
 
+* Fixed ``sync_to_async`` copying context back from a worker thread that is
+  still running after the call was cancelled. This could lead to ``RuntimeError:
+  CurrentThreadExecutor already quit or is broken`` on later thread-sensitive
+  calls. (#621)
+
 3.13.0 (2026-10-23)
 -------------------
 
