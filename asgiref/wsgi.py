@@ -84,7 +84,9 @@ class WsgiToAsgiInstance:
             environ["SERVER_PORT"] = str(server[1] if server[1] is not None else 0)
         else:
             environ["SERVER_NAME"] = "localhost"
-            environ["SERVER_PORT"] = "80"
+            environ["SERVER_PORT"] = (
+                "443" if environ["wsgi.url_scheme"] == "https" else "80"
+            )
 
         if scope.get("client") is not None:
             environ["REMOTE_ADDR"] = scope["client"][0]
