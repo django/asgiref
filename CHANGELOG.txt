@@ -1,5 +1,5 @@
-UNRELEASED
-----------
+3.14.0 (2026-12-15)
+-------------------
 
 * Added ``asgiref.sync.get_current_task()``, allowing synchronous code called
   through ``sync_to_async`` to identify the calling asyncio task. (#609)
