@@ -66,6 +66,12 @@ The ASGI design decision is to transport both request and response headers as
 lists of 2-element ``[name, value]`` lists and preserve headers exactly as they
 were provided.
 
+Response header names are case-insensitive according to the HTTP RFCs, and ASGI
+applications are encouraged to lowercase their response headers. However, some
+HTTP clients are case-sensitive to headers like ``Content-Type``, and so ASGI
+servers should make a best-effort attempt to preserve the case of response
+headers.
+
 For ASGI applications that support HTTP/2 or HTTP/3, care should be taken to
 handle the special case for ``Cookie`` noted above.
 
@@ -207,9 +213,11 @@ Keys:
 * ``headers`` (*Iterable[[byte string, byte string]]*) -- An iterable
   of ``[name, value]`` two-item iterables, where ``name`` is the
   header name, and ``value`` is the header value. Order must be
-  preserved in the HTTP response.  Header names must be
-  lowercased. Optional; if missing defaults to an empty list. Pseudo
-  headers (present in HTTP/2 and HTTP/3) must not be present.
+  preserved in the HTTP response. Header names should be lowercased by
+  applications, but it is not required; servers should preserve header
+  case on a best-effort basis. Optional; if missing defaults to an empty
+  list. Pseudo headers (present in HTTP/2 and HTTP/3) must not be
+  present.
 
 * ``trailers`` (*bool*) -- Signifies if the application will send
   trailers. If ``True``, the server must wait until it receives a
@@ -390,8 +398,9 @@ Sent by the application when it wishes to accept an incoming connection.
 * ``headers`` (*Iterable[[byte string, byte string]]*) -- An iterable
   of ``[name, value]`` two-item iterables, where ``name`` is the
   header name, and ``value`` is the header value. Order must be
-  preserved in the HTTP response.  Header names must be
-  lowercased. Must not include a header named
+  preserved in the HTTP response. Header names should be lowercased by
+  applications, but it is not required; servers should preserve header
+  case on a best-effort basis. Must not include a header named
   ``sec-websocket-protocol``; use the ``subprotocol`` key
   instead. Optional; if missing defaults to an empty list. *Added in
   spec version 2.1*. Pseudo headers (present in HTTP/2 and HTTP/3)

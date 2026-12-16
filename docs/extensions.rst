@@ -235,8 +235,10 @@ Keys:
 
 * ``headers`` (*Iterable[[byte string, byte string]]*): An iterable of
   ``[name, value]`` two-item iterables, where ``name`` is the header name, and
-  ``value`` is the header value. Header names must be lowercased. Pseudo
-  headers (present in HTTP/2 and HTTP/3) must not be present.
+  ``value`` is the header value. Header names should be lowercased by
+  applications, but it is not required; servers should preserve header case on
+  a best-effort basis. Pseudo headers (present in HTTP/2 and HTTP/3) must not
+  be present.
 
 * ``more_trailers`` (*bool*): Signifies if there is additional content
   to come (as part of a *HTTP Trailers* message). If ``False``, response
