@@ -1,4 +1,5 @@
 import sys
+from wsgiref.util import request_uri
 
 import pytest
 
@@ -401,6 +402,29 @@ def test_build_environ_server_present_but_none():
     environ = adapter.build_environ(scope, None)
     assert environ["SERVER_NAME"] == "localhost"
     assert environ["SERVER_PORT"] == "80"
+
+
+@pytest.mark.parametrize(
+    "server, expected_uri",
+    [
+        ({}, "https://localhost/"),
+        ({"server": None}, "https://localhost/"),
+        ({"server": ("example.org", 8443)}, "https://example.org:8443/"),
+    ],
+)
+def test_build_environ_https_port(server, expected_uri):
+    scope = {
+        "type": "http",
+        "http_version": "1.0",
+        "method": "GET",
+        "scheme": "https",
+        "path": "/",
+        "query_string": b"",
+        **server,
+    }
+    adapter = WsgiToAsgiInstance(None)
+    adapter.scope = scope
+    assert request_uri(adapter.build_environ(scope, None)) == expected_uri
 
 
 def test_build_environ_server_unix_socket():
