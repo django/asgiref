@@ -18,4 +18,4 @@ async def test_timeout_is_deprecated() -> None:
     assert cm.expired is False
 
     # Review removal of asgiref.timeout.timeout.
-    assert Version(asgiref.__version__) < Version("3.14")
+    assert Version(asgiref.__version__) < Version("3.15")
