@@ -73,10 +73,37 @@ class StatelessServer:
             await self.handle()
             raise Done
 
+        tasks = [
+            asyncio.create_task(self.application_checker()),
+            asyncio.create_task(handle()),
+        ]
+        error = None
         try:
-            await asyncio.gather(self.application_checker(), handle())
+            # Give arun() sole responsibility for cancelling its children.
+            # Otherwise gather() can cancel them once before our own cleanup.
+            await asyncio.gather(*(asyncio.shield(task) for task in tasks))
         except Done:
             pass
+        except BaseException as exc:
+            error = exc
+
+        message = None
+        if isinstance(error, asyncio.CancelledError) and error.args:
+            message = error.args[0]
+        for task in tasks:
+            task.cancel(message)
+
+        # Cancellation during cleanup must not interrupt a child's finally
+        # block or replace the error that caused shutdown.
+        joined = asyncio.gather(*tasks, return_exceptions=True)
+        while not joined.done():
+            try:
+                await asyncio.shield(joined)
+            except asyncio.CancelledError as exc:
+                if error is None:
+                    error = exc
+        if error is not None:
+            raise error
 
     async def handle(self):
         raise NotImplementedError("You must implement handle()")
