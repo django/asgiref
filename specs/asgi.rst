@@ -144,7 +144,8 @@ serializable, and so they are only allowed to contain the following types:
 * Integers (within the signed 64-bit range)
 * Floating point numbers (within the IEEE 754 double precision range; no
   ``Nan`` or infinities)
-* Lists (tuples should be encoded as lists)
+* Lists (Python tuples, including header pairs, should be encoded as lists
+  when serialized)
 * Dicts (keys must be Unicode strings)
 * Booleans
 * ``None``
