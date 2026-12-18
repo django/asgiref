@@ -63,8 +63,9 @@ protocol version:
   (the ASCII string "; ").
 
 The ASGI design decision is to transport both request and response headers as
-lists of 2-element ``[name, value]`` lists and preserve headers exactly as they
-were provided.
+an iterable of two-item ``(name, value)`` pairs and preserve headers exactly as
+they were provided. In Python, each pair may be a tuple or a list. When
+serialized, pairs should be encoded as lists.
 
 For ASGI applications that support HTTP/2 or HTTP/3, care should be taken to
 handle the special case for ``Cookie`` noted above.
