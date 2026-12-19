@@ -49,6 +49,18 @@ async def test_receive_nothing():
 
 
 @pytest.mark.asyncio
+async def test_receive_nothing_raises_application_error_during_wait():
+    async def application(scope, receive, send):
+        await receive()
+        raise RuntimeError("application failed")
+
+    instance = ApplicationCommunicator(application, {})
+    await instance.send_input({"type": "http.request"})
+    with pytest.raises(RuntimeError, match="application failed"):
+        await instance.receive_nothing(timeout=0.01, interval=0.01)
+
+
+@pytest.mark.asyncio
 async def test_receive_output_timeout_restores_cancellation_count():
     """
     A handled timeout must not leave the calling task in a cancelling state.
