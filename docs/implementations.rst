@@ -53,6 +53,14 @@ rather than maintaining separate code paths for each backend.
 Supports HTTP/1, HTTP/2, HTTP/3, WebSockets, and the :doc:`TLS extension <specs/tls>`.
 HTTP/3 support requires the ``h3`` extra (``pip install anycorn[h3]``).
 
+Pounce
+------
+
+*Beta* / https://github.com/lbliii/pounce
+
+Pounce is an ASGI server for Python 3.14 and later. It can serve applications
+with thread workers on free-threaded Python or use separate worker processes.
+
 Uvicorn
 -------
 
@@ -75,6 +83,14 @@ flexible dependency injection model, OpenID Connect integration, automatic
 OpenAPI documentation, dedicated test client and excellent authentication and
 authorization policy implementation. Supports HTTP and WebSockets.
 
+
+Chirp
+-----
+
+*Alpha* / https://github.com/lbliii/chirp
+
+Chirp is an ASGI framework for server-rendered HTML. A route can return
+a complete page or a template fragment for an htmx request.
 
 Connexion
 ---------
