@@ -53,6 +53,15 @@ rather than maintaining separate code paths for each backend.
 Supports HTTP/1, HTTP/2, HTTP/3, WebSockets, and the :doc:`TLS extension <specs/tls>`.
 HTTP/3 support requires the ``h3`` extra (``pip install anycorn[h3]``).
 
+mqttasgi
+--------
+
+*Stable* / https://github.com/sivulich/mqttasgi
+
+An MQTT protocol server for Django and Channels, modelled on Daphne. It connects to
+an MQTT broker and passes messages to ASGI consumers.
+Supports MQTT over TCP, TLS, and WebSockets.
+
 Uvicorn
 -------
 
