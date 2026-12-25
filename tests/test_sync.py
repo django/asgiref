@@ -1,10 +1,12 @@
 import asyncio
 import contextvars
 import functools
+import gc
 import multiprocessing
 import threading
 import time
 import warnings
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
 from typing import Any
@@ -1654,3 +1656,115 @@ def test_async_to_sync_with_stopped_main_loop():
         assert result["value"] == 42
     finally:
         loop.close()
+
+
+@pytest.mark.asyncio
+async def test_sync_to_async_cancel_leaves_no_reference_cycle():
+    """
+    A task cancelled while awaiting sync_to_async is freed once the thread is
+    done, without waiting for the cyclic garbage collector.
+
+    The cancelled task keeps its CancelledError, whose traceback holds the
+    SyncToAsync.__call__ frame. That frame must not refer back to the task, or
+    everything the task's frames hold lives until the next full collection.
+    """
+    started = threading.Event()
+    release = threading.Event()
+
+    def work():
+        started.set()
+        release.wait(5)
+
+    async def caller():
+        await sync_to_async(work)()
+
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        task = asyncio.create_task(caller())
+        while not started.is_set():
+            await asyncio.sleep(0.01)
+        task.cancel()
+        # Wait without retrieving the result, as a server that cancels an
+        # application task does: the task then keeps its CancelledError.
+        await asyncio.wait([task])
+        assert task.cancelled()
+        # Let the thread finish: this runs behind work() on the same thread.
+        release.set()
+        await sync_to_async(lambda: None)()
+
+        task_ref = weakref.ref(task)
+        del task
+        assert task_ref() is None
+    finally:
+        release.set()
+        if gc_was_enabled:
+            gc.enable()
+
+
+@pytest.mark.asyncio
+async def test_sync_to_async_error_leaves_no_reference_cycle():
+    """
+    As for cancellation: a task that ends with an exception raised by the
+    wrapped function is freed without the cyclic garbage collector.
+    """
+
+    def work():
+        raise ValueError("failed")
+
+    async def caller():
+        await sync_to_async(work)()
+
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        task = asyncio.create_task(caller())
+        await asyncio.wait([task])
+        assert isinstance(task.exception(), ValueError)
+
+        task_ref = weakref.ref(task)
+        del task
+        # Let the event loop drop its own references to the finished task.
+        await asyncio.sleep(0)
+        assert task_ref() is None
+    finally:
+        if gc_was_enabled:
+            gc.enable()
+
+
+@pytest.mark.asyncio
+async def test_nested_sync_to_async_error_does_not_retain_outer_task():
+    """
+    An exception raised in a nested sync_to_async call, and kept after the
+    request is over, does not keep the task of the enclosing call alive.
+
+    The nested call runs back on the enclosing call's thread, where the
+    exception's traceback holds the frame that restores the enclosing task.
+    """
+    kept = []
+
+    def inner_sync():
+        raise ValueError("failed")
+
+    async def inner():
+        try:
+            await sync_to_async(inner_sync)()
+        except ValueError as exc:
+            # As a logger or error reporter might.
+            kept.append(exc)
+
+    def outer_sync():
+        async_to_sync(inner)()
+
+    async def caller():
+        await sync_to_async(outer_sync)()
+
+    task = asyncio.create_task(caller())
+    await task
+    task_ref = weakref.ref(task)
+    del task
+    # Let the event loop drop its own references to the finished task.
+    await asyncio.sleep(0)
+    gc.collect()
+    assert kept
+    assert task_ref() is None
