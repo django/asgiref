@@ -1,3 +1,10 @@
+UNRELEASED
+----------
+
+* Fixed a regression in 3.14.0 where a traceback from ``sync_to_async`` could
+  keep the calling task and its result alive after cancellation, including
+  streaming responses after a client disconnected. (#635)
+
 3.14.0 (2026-12-15)
 -------------------
 
