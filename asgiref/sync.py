@@ -535,7 +535,6 @@ class SyncToAsync(Generic[_P, _R]):
     async def __call__(self, *args: _P.args, **kwargs: _P.kwargs) -> _R:
         __traceback_hide__ = True  # noqa: F841
         loop = asyncio.get_running_loop()
-        calling_task = asyncio.current_task()
 
         # Work out what thread to run the code in
         if self._thread_sensitive:
@@ -584,39 +583,35 @@ class SyncToAsync(Generic[_P, _R]):
         # and kwargs bound.
         child = functools.partial(self.func, *args, **kwargs)
 
-        # On the worker thread, thread_handler runs ``func(child)``. ``func``
-        # enters ``context`` (via context.run); then, inside it, ``run_child``
-        # re-homes any Local storage to the worker thread so it stays visible
-        # there (see _restore_context), and finally calls ``child``.
-        def func(child: Callable[[], _R]) -> _R:
-            def run_child() -> _R:
-                # Capture identity at the bridge, not in a ContextVar that a
-                # child task could inherit from its parent. Restore it after
-                # nested bridges and do not retain tasks on idle workers.
+        task_context: list[asyncio.Task[Any]] = []
+        exc_info = sys.exc_info()
+        handler: Callable[..., _R] = self.thread_handler
+
+        def run(caller: list[asyncio.Task[Any] | None]) -> _R:
+            # Only expose the task inside the wrapped call. A thread_handler
+            # override may run setup and cleanup outside the caller's context.
+            def run_child(child: Callable[[], _R]) -> _R:
                 previous_task = getattr(self.threadlocal, "current_task", None)
-                self.threadlocal.current_task = calling_task
+                self.threadlocal.current_task = caller[0]
                 try:
                     _restore_context(context)
                     return child()
                 finally:
                     self.threadlocal.current_task = previous_task
+                    del previous_task
 
-            return context.run(run_child)
+            def func(child: Callable[[], _R]) -> _R:
+                return context.run(run_child, child)
 
-        task_context: list[asyncio.Task[Any]] = []
+            try:
+                return handler(loop, exc_info, task_context, func, child)
+            finally:
+                # A saved worker traceback can keep the executor arguments alive.
+                caller.clear()
 
-        # Run the code in the right thread
-        exec_coro = loop.run_in_executor(
-            executor,
-            functools.partial(
-                self.thread_handler,
-                loop,
-                sys.exc_info(),
-                task_context,
-                func,
-                child,
-            ),
-        )
+        # Give the job ownership of the task. If it is cancelled while queued,
+        # the caller's traceback must not keep a reference to the task.
+        exec_coro = loop.run_in_executor(executor, run, [asyncio.current_task()])
         ret: _R
         try:
             ret = await asyncio.shield(exec_coro)

@@ -1,12 +1,21 @@
 import asyncio
 import contextvars
+import gc
 import threading
+import weakref
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
 
-from asgiref.sync import async_to_sync, get_current_task, sync_to_async
+from asgiref.sync import (
+    SyncToAsync,
+    ThreadSensitiveContext,
+    async_to_sync,
+    get_current_task,
+    sync_to_async,
+)
 
 
 def test_no_task_in_synchronous_code() -> None:
@@ -35,6 +44,23 @@ async def test_calling_task_identity(
     assert await wrapped() is parent
     await asyncio.create_task(child())
     assert await wrapped() is parent
+
+
+@pytest.mark.asyncio
+async def test_callable_with_current_task_attribute() -> None:
+    """Attributes copied from a callable must not interfere with task tracking."""
+
+    class SyncCallable:
+        def __init__(self) -> None:
+            self._with_current_task = False
+
+        def __call__(self) -> asyncio.Task[Any] | None:
+            return get_current_task()
+
+    task = asyncio.current_task()
+    assert await sync_to_async(SyncCallable())() is task
+    # The same task can still use the shared thread-sensitive executor.
+    assert await sync_to_async(get_current_task)() is task
 
 
 @pytest.mark.parametrize("fail", [True, False])
@@ -88,21 +114,100 @@ async def test_worker_does_not_retain_task(fail: bool) -> None:
 
 
 @pytest.mark.asyncio
-async def test_cancelled_call_retains_identity_until_worker_finishes() -> None:
+@pytest.mark.parametrize("cancel_during_setup", [False, True])
+async def test_cancelled_call_retains_identity_until_worker_finishes(
+    cancel_during_setup: bool,
+) -> None:
     started = asyncio.Event()
     release = threading.Event()
     loop = asyncio.get_running_loop()
     identities: list[asyncio.Task[Any] | None] = []
 
-    def synchronous() -> None:
-        identities.append(get_current_task())
+    def wait_for_cancellation() -> None:
         loop.call_soon_threadsafe(started.set)
         assert release.wait(5)
+
+    class Instrumented(SyncToAsync[[], None]):
+        def thread_handler(self, *args: Any, **kwargs: Any) -> None:
+            # Subclass setup and cleanup run outside the wrapped call.
+            identities.append(get_current_task())
+            if cancel_during_setup:
+                wait_for_cancellation()
+            try:
+                handler: Callable[..., None] = super().thread_handler
+                handler(*args, **kwargs)
+            finally:
+                identities.append(get_current_task())
+
+    def synchronous() -> None:
+        if not cancel_during_setup:
+            wait_for_cancellation()
         identities.append(get_current_task())
 
     with ThreadPoolExecutor(max_workers=1) as executor:
-        wrapped = sync_to_async(synchronous, thread_sensitive=False, executor=executor)
+        wrapped = Instrumented(synchronous, thread_sensitive=False, executor=executor)
         task = asyncio.create_task(wrapped())
+        task_ref = weakref.ref(task)
+        try:
+            await asyncio.wait_for(started.wait(), 5)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            del task
+            await asyncio.sleep(0)
+            gc.collect()
+        finally:
+            release.set()
+        assert await asyncio.wrap_future(executor.submit(get_current_task)) is None
+    assert task_ref() is not None
+    assert identities == [None, task_ref(), None]
+
+
+@pytest.mark.asyncio
+async def test_queued_cancellation_does_not_retain_task() -> None:
+    """A cancelled job that never starts cannot clean up on the worker."""
+    release = threading.Event()
+    called = threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        blocker = executor.submit(release.wait, 5)
+        try:
+            wrapped = sync_to_async(
+                called.set, thread_sensitive=False, executor=executor
+            )
+            task = asyncio.create_task(wrapped())
+            # Let sync_to_async submit the job behind the blocked worker.
+            await asyncio.sleep(0)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError) as exc:
+                await task
+        finally:
+            release.set()
+        assert blocker.result()
+
+    assert not called.is_set()
+    task_ref = weakref.ref(task)
+    del task
+    await asyncio.sleep(0)
+    gc.collect()
+    assert exc.value.__traceback__ is not None
+    assert task_ref() is None
+
+
+@pytest.mark.asyncio
+async def test_worker_traceback_does_not_retain_cancelled_task() -> None:
+    """A late read error must not keep the disconnected request alive (#635)."""
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+    error = OSError("read failed")
+
+    def read() -> None:
+        loop.call_soon_threadsafe(started.set)
+        release.wait(5)
+        raise error
+
+    async with ThreadSensitiveContext():
+        task = asyncio.create_task(sync_to_async(read)())
         try:
             await asyncio.wait_for(started.wait(), 5)
             task.cancel()
@@ -110,9 +215,15 @@ async def test_cancelled_call_retains_identity_until_worker_finishes() -> None:
                 await task
         finally:
             release.set()
-            await asyncio.gather(task, return_exceptions=True)
-        assert await asyncio.wrap_future(executor.submit(get_current_task)) is None
-    assert identities == [task, task]
+
+    # The worker has finished. Keep its traceback, as a logger might.
+    assert error.__traceback__ is not None
+    task_ref = weakref.ref(task)
+    del task
+    # The callback that woke us up after "await task" can still hold the task.
+    await asyncio.sleep(0)
+    gc.collect()
+    assert task_ref() is None
 
 
 @pytest.mark.asyncio
