@@ -53,6 +53,18 @@ rather than maintaining separate code paths for each backend.
 Supports HTTP/1, HTTP/2, HTTP/3, WebSockets, and the :doc:`TLS extension <specs/tls>`.
 HTTP/3 support requires the ``h3`` extra (``pip install anycorn[h3]``).
 
+
+OxiServer
+---------
+
+*Stable* / https://github.com/sandy98/oxi
+
+A polyglot ASGI/WSGI web server for Python applications offering three
+interchangeable engines: a C++23/OpenSSL engine, a Julia engine, and a
+pure-Python asyncio engine. Supports HTTP/1.1, HTTP/2 (``h2`` and ``h2c``),
+WebSockets, Lifespan, TLS, static file serving, and CGI/PHP.
+
+
 Uvicorn
 -------
 
@@ -153,6 +165,17 @@ Litestar
 Litestar is a powerful, performant, flexible and opinionated ASGI framework, offering
 first class typing support and a full Pydantic integration. Effortlessly Build Performant
 APIs.
+
+
+OxiApp
+------
+
+*Stable* / https://oxi.readthedocs.io/
+
+A zero-dependency, batteries-included ASGI web framework (part of Oxi) with
+pluggable backends. Supports HTTP, WebSockets, Server-Sent Events (SSE),
+sessions, templating with inheritance, authentication, i18n, and mounting
+other ASGI or WSGI applications.
 
 
 Quart
