@@ -1,3 +1,10 @@
+UNRELEASED
+----------
+
+* Fixed a regression in 3.14.0 where ``sync_to_async`` kept its calling task
+  alive through a traceback reference cycle, when the call was cancelled or the
+  wrapped function raised. (#635)
+
 3.14.0 (2026-12-15)
 -------------------
 

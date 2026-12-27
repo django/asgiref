@@ -1,12 +1,15 @@
 import asyncio
 import contextvars
+import gc
 import threading
+import weakref
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
 
-from asgiref.sync import async_to_sync, get_current_task, sync_to_async
+from asgiref.sync import SyncToAsync, async_to_sync, get_current_task, sync_to_async
 
 
 def test_no_task_in_synchronous_code() -> None:
@@ -113,6 +116,54 @@ async def test_cancelled_call_retains_identity_until_worker_finishes() -> None:
             await asyncio.gather(task, return_exceptions=True)
         assert await asyncio.wrap_future(executor.submit(get_current_task)) is None
     assert identities == [task, task]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("referenced", [True, False])
+async def test_call_cancelled_before_synchronous_code_starts(referenced: bool) -> None:
+    """
+    sync_to_async holds its calling task weakly, so that a cancelled call
+    cannot keep the task alive.
+
+    A call cancelled once the worker has picked it up still runs. If anything
+    else refers to the task, as the owner of a resource would, the synchronous
+    code sees it as usual. If the task has already been freed, it sees None.
+    """
+    picked_up = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+    identities: list[asyncio.Task[Any] | None] = []
+
+    class Held(SyncToAsync[[], None]):
+        def thread_handler(self, *args: Any, **kwargs: Any) -> None:
+            # Hold the worker after it picks up the call, before it starts
+            # the synchronous code.
+            loop.call_soon_threadsafe(picked_up.set)
+            assert release.wait(5)
+            handler: Callable[..., None] = super().thread_handler
+            handler(*args, **kwargs)
+
+    def synchronous() -> None:
+        identities.append(get_current_task())
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        wrapped = Held(synchronous, thread_sensitive=False, executor=executor)
+        task = asyncio.create_task(wrapped())
+        task_ref = weakref.ref(task)
+        owners: list[asyncio.Task[Any] | None] = [task] if referenced else []
+        try:
+            await asyncio.wait_for(picked_up.wait(), 5)
+            task.cancel()
+            await asyncio.wait([task])
+            del task
+            # Let the event loop drop its own references to the finished task.
+            await asyncio.sleep(0)
+            gc.collect()
+            assert (task_ref() is not None) is referenced
+        finally:
+            release.set()
+    # Leaving the executor block waits for the worker to finish.
+    assert identities == (owners or [None])
 
 
 @pytest.mark.asyncio

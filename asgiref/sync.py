@@ -40,6 +40,9 @@ def get_current_task() -> asyncio.Task[Any] | None:
     In synchronous code, return the task calling the innermost active
     sync_to_async wrapper, or None outside such a call. In an event loop,
     return asyncio.current_task(), including None in callbacks.
+
+    May return None if the calling task is cancelled, and not otherwise
+    retained, before the (orphaned) synchronous code is started.
     """
     try:
         return asyncio.current_task()
@@ -535,7 +538,11 @@ class SyncToAsync(Generic[_P, _R]):
     async def __call__(self, *args: _P.args, **kwargs: _P.kwargs) -> _R:
         __traceback_hide__ = True  # noqa: F841
         loop = asyncio.get_running_loop()
-        calling_task = asyncio.current_task()
+        # Avoid a reference cycle with the calling task. If cancelled, or the
+        # function raises, the task keeps a traceback that includes this frame.
+        current_task = asyncio.current_task()
+        calling_task_ref = weakref.ref(current_task) if current_task else None
+        del current_task
 
         # Work out what thread to run the code in
         if self._thread_sensitive:
@@ -594,12 +601,15 @@ class SyncToAsync(Generic[_P, _R]):
                 # child task could inherit from its parent. Restore it after
                 # nested bridges and do not retain tasks on idle workers.
                 previous_task = getattr(self.threadlocal, "current_task", None)
-                self.threadlocal.current_task = calling_task
+                self.threadlocal.current_task = calling_task_ref and calling_task_ref()
                 try:
                     _restore_context(context)
                     return child()
                 finally:
                     self.threadlocal.current_task = previous_task
+                    # If child() raised, its traceback holds this frame. Do not
+                    # keep the enclosing call's task alive through it.
+                    del previous_task
 
             return context.run(run_child)
 
