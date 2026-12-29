@@ -1,3 +1,10 @@
+UNRELEASED
+----------
+
+* ``asgiref.typing.ASGISendEvent`` now includes
+  ``HTTPResponsePathsendEvent`` and ``HTTPResponseDebugEvent``, and
+  ``HTTPResponseDebugEvent`` is now exported in ``asgiref.typing.__all__``.
+
 3.14.0 (2026-12-15)
 -------------------
 
@@ -613,3 +620,11 @@
 * `receive_many` is now `receive`
 * In-memory layer deepcopies messages so they cannot be mutated post-send
 * Better errors for bad channel/group names
+UNRELEASED
+----------
+
+* ``asgiref.typing.ASGISendEvent`` now includes
+  ``HTTPResponsePathsendEvent`` and ``HTTPResponseDebugEvent``, and
+  ``HTTPResponseDebugEvent`` is now 
+
+
