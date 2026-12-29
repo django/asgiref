@@ -9,6 +9,7 @@ __all__ = (
     "WWWScope",
     "Scope",
     "HTTPRequestEvent",
+    "HTTPResponseDebugEvent",
     "HTTPResponseStartEvent",
     "HTTPResponseBodyEvent",
     "HTTPResponseTrailersEvent",
@@ -218,9 +219,11 @@ ASGIReceiveEvent = Union[
 
 
 ASGISendEvent = Union[
+    HTTPResponseDebugEvent,
     HTTPResponseStartEvent,
     HTTPResponseBodyEvent,
     HTTPResponseTrailersEvent,
+    HTTPResponsePathsendEvent,
     HTTPServerPushEvent,
     HTTPDisconnectEvent,
     WebSocketAcceptEvent,
