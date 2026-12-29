@@ -620,11 +620,3 @@ UNRELEASED
 * `receive_many` is now `receive`
 * In-memory layer deepcopies messages so they cannot be mutated post-send
 * Better errors for bad channel/group names
-UNRELEASED
-----------
-
-* ``asgiref.typing.ASGISendEvent`` now includes
-  ``HTTPResponsePathsendEvent`` and ``HTTPResponseDebugEvent``, and
-  ``HTTPResponseDebugEvent`` is now 
-
-
