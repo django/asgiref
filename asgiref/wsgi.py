@@ -67,7 +67,9 @@ class WsgiToAsgiInstance:
             "REQUEST_METHOD": scope["method"],
             "SCRIPT_NAME": script_name,
             "PATH_INFO": path_info,
-            "QUERY_STRING": scope["query_string"].decode("ascii"),
+            # PEP 3333 native strings are latin-1 decoded, like PATH_INFO
+            # above; a raw non-ASCII query string must not crash here.
+            "QUERY_STRING": scope["query_string"].decode("latin1"),
             "SERVER_PROTOCOL": "HTTP/%s" % scope["http_version"],
             "wsgi.version": (1, 0),
             "wsgi.url_scheme": scope.get("scheme", "http"),
