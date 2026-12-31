@@ -56,6 +56,21 @@ async def test_basic_wsgi():
     assert (await instance.receive_output(1)) == {"type": "http.response.body"}
 
 
+def test_query_string_encoding():
+    scope = {
+        "type": "http",
+        "http_version": "1.0",
+        "method": "GET",
+        "path": "/foo/",
+        "query_string": "q=中文".encode(),
+        "headers": [],
+    }
+    adapter = WsgiToAsgiInstance(None)
+    adapter.scope = scope
+    environ = adapter.build_environ(scope, None)
+    assert environ["QUERY_STRING"] == "q=中文".encode().decode("latin-1")
+
+
 def test_script_name():
     scope = {
         "type": "http",
